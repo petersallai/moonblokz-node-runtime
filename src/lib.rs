@@ -21,6 +21,13 @@ use moonblokz_configuration::{ChainConfiguration, NoopConfigChangeSink};
 use moonblokz_crypto::{CryptoTrait, PUBLIC_KEY_SIZE};
 use moonblokz_storage::StorageTrait;
 
+/// A production node's construction seed from its private key and 32 bytes
+/// of hardware entropy (DEC-377): the key keeps it secret and per-node, the
+/// entropy fresh at each boot. The board computes it where it loads the key,
+/// before the key goes into its crypto backend (FR68); a simulator or a test
+/// passes a known seed to [`run`] instead, which is what replays a run.
+pub use moonblokz_blockchain::node_seed;
+
 /// A command from the node's local interface (architecture §1.4 `local_api`).
 pub enum LocalCommand {
     /// Found the chain on node #0 (FR54, DEC-292). Honored only when this node
@@ -62,7 +69,7 @@ pub async fn run<
     storage: S,
     local_node_id: u32,
     node_zero_public_key: [u8; PUBLIC_KEY_SIZE],
-    prng_seed: u64,
+    node_seed: [u8; 32],
     genesis_chain_config: &'static [u8],
     commands: Receiver<'_, M, LocalCommand, Q>,
 ) -> ! {
@@ -112,7 +119,7 @@ pub async fn run<
         chain_config,
         local_node_id,
         node_zero_public_key,
-        prng_seed,
+        node_seed,
     );
 
     // LOAD-BEARING AWAIT — do not "clean up" this line. Keeping `slot` alive

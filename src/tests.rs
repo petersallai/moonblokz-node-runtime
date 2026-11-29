@@ -146,7 +146,7 @@ fn boot(
             storage,
             node_id,
             anchor,
-            7,
+            [7; 32],
             &CONTENT,
             channel.receiver(),
         ));
