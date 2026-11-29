@@ -69,7 +69,7 @@ pub async fn run<
     storage: S,
     local_node_id: u32,
     node_zero_public_key: [u8; PUBLIC_KEY_SIZE],
-    node_seed: [u8; 32],
+    seed: [u8; 32],
     genesis_chain_config: &'static [u8],
     commands: Receiver<'_, M, LocalCommand, Q>,
 ) -> ! {
@@ -119,7 +119,7 @@ pub async fn run<
         chain_config,
         local_node_id,
         node_zero_public_key,
-        node_seed,
+        seed,
     );
 
     // LOAD-BEARING AWAIT — do not "clean up" this line. Keeping `slot` alive
