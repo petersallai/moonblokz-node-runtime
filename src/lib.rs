@@ -18,15 +18,33 @@ use embassy_time::{Instant, Timer};
 use moonblokz_blockchain::api::RestartRejectReason;
 use moonblokz_blockchain::{Blockchain, GenesisRejectReason, InitOutcome, NextCall, TickOutcome};
 use moonblokz_configuration::{ChainConfiguration, NoopConfigChangeSink};
-use moonblokz_crypto::{CryptoTrait, PUBLIC_KEY_SIZE};
+use moonblokz_crypto::{CryptoTrait, PRIVATE_KEY_SIZE, PUBLIC_KEY_SIZE};
 use moonblokz_storage::StorageTrait;
 
-/// A production node's construction seed from its private key and 32 bytes
-/// of hardware entropy (DEC-377): the key keeps it secret and per-node, the
-/// entropy fresh at each boot. The board computes it where it loads the key,
-/// before the key goes into its crypto backend (FR68); a simulator or a test
-/// passes a known seed to [`run`] instead, which is what replays a run.
-pub use moonblokz_blockchain::node_seed;
+/// The node-seed domain, see [`node_seed`].
+const NODE_SEED_DOMAIN: &[u8] = b"MoonBlokz/node-seed/v1";
+
+/// A production node's construction seed from its private key and 32 bytes of
+/// the board's entropy (DEC-377): `SHA-256("MoonBlokz/node-seed/v1" ‖ key ‖
+/// entropy)`. The key keeps the seed secret and per-node even where the
+/// hardware source is weak; the entropy makes it fresh at each boot.
+///
+/// The seed is the board's to supply, through this runtime; the blockchain
+/// only takes the 32 bytes and derives every sub-seed from them. Which entropy
+/// is good is the hardware's question: the RP2040 board mixes its
+/// ring-oscillator bits with the key through this function; a board with a
+/// cryptographic TRNG may pass its output through it as well, or directly. The
+/// board computes it where it loads the key, before the key goes into its
+/// crypto backend (FR68). A simulator or a test passes a known seed to [`run`]
+/// instead, which is what replays a run.
+pub fn node_seed(private_key: &[u8; PRIVATE_KEY_SIZE], entropy: &[u8; 32]) -> [u8; 32] {
+    let mut preimage = [0u8; NODE_SEED_DOMAIN.len() + PRIVATE_KEY_SIZE + 32];
+    let (domain, rest) = preimage.split_at_mut(NODE_SEED_DOMAIN.len());
+    domain.copy_from_slice(NODE_SEED_DOMAIN);
+    rest[..PRIVATE_KEY_SIZE].copy_from_slice(private_key);
+    rest[PRIVATE_KEY_SIZE..].copy_from_slice(entropy);
+    moonblokz_chain_types::calculate_hash(&preimage)
+}
 
 /// A command from the node's local interface (architecture §1.4 `local_api`).
 pub enum LocalCommand {

@@ -15,6 +15,9 @@ moonblokz-blockchain = { path = "../moonblokz-blockchain", default-features = fa
 moonblokz-configuration = { path = "../moonblokz-configuration", default-features = false }
 moonblokz-crypto = { path = "../moonblokz-crypto-lib", default-features = false }
 moonblokz-storage = { path = "../moonblokz-storage", default-features = false }
+# SHA-256 for the production node seed (DEC-377); its scheme and tier features
+# arrive through the blockchain's forwarding.
+moonblokz-chain-types = { path = "../moonblokz-chain-types", default-features = false }
 embassy-futures = "0.1"
 embassy-sync = "0.7"
 embassy-time = "0.5"
@@ -35,7 +38,6 @@ bls-min-pk = ["moonblokz-blockchain/bls-min-pk"]
 # advances only when a test says so) with an executor-free timer queue, and a
 # std critical section for it.
 moonblokz-storage = { path = "../moonblokz-storage", default-features = false, features = ["backend-memory"] }
-moonblokz-chain-types = { path = "../moonblokz-chain-types", default-features = false }
 embassy-time = { version = "0.5", features = ["mock-driver", "generic-queue-8"] }
 critical-section = { version = "1", features = ["std"] }
 

@@ -266,3 +266,19 @@ fn next_call_at_resolves_at_its_deadline_and_idle_never_does() {
     assert_eq!(poll_once(timer.as_mut()), Poll::Ready(()));
     assert!(poll_once(never.as_mut()).is_pending());
 }
+
+/// DEC-377 — the production node seed is pinned (a change of domain, layout
+/// or hash changes every node's streams and must be deliberate), and both the
+/// key and the entropy change it.
+#[test]
+fn the_node_seed_is_pinned_and_takes_both_inputs() {
+    let seed = node_seed(&[0x11; PRIVATE_KEY_SIZE], &[0x22; 32]);
+    let golden: [u8; 32] = [
+        0x66, 0xdf, 0x20, 0xa4, 0x69, 0x53, 0x77, 0x4e, 0x26, 0x11, 0xf8, 0x4e, 0xe6, 0xfb, 0xe6,
+        0x25, 0xac, 0x1a, 0x3b, 0x7d, 0x11, 0x87, 0x1c, 0xe6, 0x92, 0xf8, 0xdb, 0xd3, 0x1a, 0x7b,
+        0x6c, 0x3a,
+    ];
+    assert_eq!(seed, golden);
+    assert_ne!(seed, node_seed(&[0x33; PRIVATE_KEY_SIZE], &[0x22; 32]));
+    assert_ne!(seed, node_seed(&[0x11; PRIVATE_KEY_SIZE], &[0x44; 32]));
+}
