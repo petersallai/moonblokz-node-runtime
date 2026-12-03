@@ -149,6 +149,7 @@ fn boot(
             [7; 32],
             &CONTENT,
             channel.receiver(),
+            booted,
         ));
         // Past the load-bearing yield and the boot, until the commands are taken;
         // one more poll lets the last one finish.
@@ -166,6 +167,11 @@ fn boot(
     take_lines()
 }
 
+/// The board's `booted` hook, logged so a test sees when it ran.
+fn booted() {
+    log::info!("booted");
+}
+
 fn holds_genesis(storage: &Backend) -> bool {
     storage.read_block(0).is_ok() && storage.read_block(1).is_ok()
 }
@@ -179,6 +185,27 @@ fn a_fresh_node_starts_collecting() {
     let mut storage = provisioned(3, [3; PRIVATE_KEY_SIZE]);
     let lines = boot(&mut storage, 3, [3; PRIVATE_KEY_SIZE], anchor(), &[]);
     assert!(has(&lines, "boot: StartedCollecting"), "{lines:?}");
+}
+
+/// `booted` runs once, after the boot outcome is logged, whatever the outcome
+/// (DEC-322: the board's boot-loop counter settles on it).
+#[test]
+fn booted_runs_once_after_the_boot_outcome() {
+    let after_outcome = |lines: &[String]| {
+        let outcome = lines.iter().position(|line| line.starts_with("boot: "));
+        let hooks: Vec<usize> = (0..lines.len()).filter(|&i| lines[i] == "booted").collect();
+        matches!((outcome, hooks.as_slice()), (Some(o), [b]) if o < *b)
+    };
+    let mut storage = provisioned(3, [3; PRIVATE_KEY_SIZE]);
+    let lines = boot(&mut storage, 3, [3; PRIVATE_KEY_SIZE], anchor(), &[]);
+    assert!(after_outcome(&lines), "{lines:?}");
+
+    let mut storage = provisioned(0, NODE_ZERO_KEY);
+    boot(&mut storage, 0, NODE_ZERO_KEY, anchor(), &[1_000_000]);
+    let other_anchor = *crypto([2; PRIVATE_KEY_SIZE]).public_key().serialize();
+    let lines = boot(&mut storage, 0, NODE_ZERO_KEY, other_anchor, &[]);
+    assert!(has(&lines, "boot: Rejected"), "{lines:?}");
+    assert!(after_outcome(&lines), "{lines:?}");
 }
 
 #[test]

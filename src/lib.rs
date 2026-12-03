@@ -59,8 +59,10 @@ pub enum LocalCommand {
 /// Boots the blockchain and serves it forever.
 ///
 /// Constructs the `Blockchain` in place, restores it with
-/// `initialize_from_storage`, then waits on whichever comes first: the
-/// blockchain's `NextCall` deadline (`on_tick`) or a local command.
+/// `initialize_from_storage`, calls `booted` once the boot outcome is logged,
+/// then waits on whichever comes first: the blockchain's `NextCall` deadline
+/// (`on_tick`) or a local command. The board's boot-loop counter settles on
+/// `booted` (DEC-322).
 ///
 /// **Placement (DEC-290).** The `Blockchain` is a local of this function and
 /// stays alive across its suspend points, so it is a field of this future, and
@@ -90,6 +92,7 @@ pub async fn run<
     seed: [u8; 32],
     genesis_chain_config: &'static [u8],
     commands: Receiver<'_, M, LocalCommand, Q>,
+    booted: fn(),
 ) -> ! {
     type Chain<
         C,
@@ -148,6 +151,7 @@ pub async fn run<
     embassy_futures::yield_now().await;
 
     let (started_collecting, mut next) = restore(bc);
+    booted();
     // `StartedCollecting` is the only proof that durable storage is empty;
     // `process_genesis` itself checks only in-memory state (DEC-292).
     let may_found_chain = local_node_id == 0 && started_collecting;
