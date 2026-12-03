@@ -16,7 +16,9 @@ use embassy_sync::blocking_mutex::raw::RawMutex;
 use embassy_sync::channel::Receiver;
 use embassy_time::{Instant, Timer};
 use moonblokz_blockchain::api::RestartRejectReason;
-use moonblokz_blockchain::{Blockchain, GenesisRejectReason, InitOutcome, NextCall, TickOutcome};
+use moonblokz_blockchain::{
+    Blockchain, GenesisRejectReason, InitOutcome, LifecyclePhase, NextCall, TickOutcome,
+};
 use moonblokz_configuration::{ChainConfiguration, NoopConfigChangeSink};
 use moonblokz_crypto::{CryptoTrait, PRIVATE_KEY_SIZE, PUBLIC_KEY_SIZE};
 use moonblokz_storage::StorageTrait;
@@ -59,10 +61,12 @@ pub enum LocalCommand {
 /// Boots the blockchain and serves it forever.
 ///
 /// Constructs the `Blockchain` in place, restores it with
-/// `initialize_from_storage`, calls `booted` once the boot outcome is logged,
-/// then waits on whichever comes first: the blockchain's `NextCall` deadline
-/// (`on_tick`) or a local command. The board's boot-loop counter settles on
-/// `booted` (DEC-322).
+/// `initialize_from_storage`, then waits on whichever comes first: the
+/// blockchain's `NextCall` deadline (`on_tick`) or a local command. After every
+/// blockchain call (the boot outcome logged first) it calls `after_call` with
+/// whether the node is Ready: the board's watchdog settles its boot-loop
+/// counter on the first call and bounds a stalled call by the phase (DEC-322,
+/// DEC-431, DEC-432).
 ///
 /// **Placement (DEC-290).** The `Blockchain` is a local of this function and
 /// stays alive across its suspend points, so it is a field of this future, and
@@ -92,7 +96,7 @@ pub async fn run<
     seed: [u8; 32],
     genesis_chain_config: &'static [u8],
     commands: Receiver<'_, M, LocalCommand, Q>,
-    booted: fn(),
+    after_call: fn(bool),
 ) -> ! {
     type Chain<
         C,
@@ -151,7 +155,7 @@ pub async fn run<
     embassy_futures::yield_now().await;
 
     let (started_collecting, mut next) = restore(bc);
-    booted();
+    after_call(bc.current_phase() == LifecyclePhase::Ready);
     // `StartedCollecting` is the only proof that durable storage is empty;
     // `process_genesis` itself checks only in-memory state (DEC-292).
     let may_found_chain = local_node_id == 0 && started_collecting;
@@ -169,6 +173,7 @@ pub async fn run<
                 }
             }
         }
+        after_call(bc.current_phase() == LifecyclePhase::Ready);
     }
 }
 

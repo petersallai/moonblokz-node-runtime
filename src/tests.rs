@@ -149,7 +149,7 @@ fn boot(
             [7; 32],
             &CONTENT,
             channel.receiver(),
-            booted,
+            after_call,
         ));
         // Past the load-bearing yield and the boot, until the commands are taken;
         // one more poll lets the last one finish.
@@ -167,9 +167,10 @@ fn boot(
     take_lines()
 }
 
-/// The board's `booted` hook, logged so a test sees when it ran.
-fn booted() {
-    log::info!("booted");
+/// The board's `after_call` hook, logged so a test sees when it ran and what
+/// it was told.
+fn after_call(ready: bool) {
+    log::info!("after_call ready={ready}");
 }
 
 fn holds_genesis(storage: &Backend) -> bool {
@@ -187,25 +188,57 @@ fn a_fresh_node_starts_collecting() {
     assert!(has(&lines, "boot: StartedCollecting"), "{lines:?}");
 }
 
-/// `booted` runs once, after the boot outcome is logged, whatever the outcome
-/// (DEC-322: the board's boot-loop counter settles on it).
+/// `after_call` first runs right after the boot outcome is logged, whatever
+/// the outcome, and reports the phase after each call: not Ready while
+/// Collecting or refused, Ready after a resume or a genesis (DEC-432: the
+/// board's watchdog bounds a stalled call by it; DEC-431: its boot-loop
+/// counter settles on the first call).
 #[test]
-fn booted_runs_once_after_the_boot_outcome() {
-    let after_outcome = |lines: &[String]| {
-        let outcome = lines.iter().position(|line| line.starts_with("boot: "));
-        let hooks: Vec<usize> = (0..lines.len()).filter(|&i| lines[i] == "booted").collect();
-        matches!((outcome, hooks.as_slice()), (Some(o), [b]) if o < *b)
+fn after_call_follows_each_call_with_the_phase() {
+    // The first `after_call` line, which must directly follow the outcome.
+    let first_after = |lines: &[String]| {
+        let outcome = lines.iter().position(|line| line.starts_with("boot: "))?;
+        let hook = lines
+            .iter()
+            .position(|line| line.starts_with("after_call"))?;
+        (hook == outcome + 1).then(|| lines[hook].clone())
     };
     let mut storage = provisioned(3, [3; PRIVATE_KEY_SIZE]);
     let lines = boot(&mut storage, 3, [3; PRIVATE_KEY_SIZE], anchor(), &[]);
-    assert!(after_outcome(&lines), "{lines:?}");
+    assert_eq!(
+        first_after(&lines).as_deref(),
+        Some("after_call ready=false"),
+        "{lines:?}"
+    );
 
     let mut storage = provisioned(0, NODE_ZERO_KEY);
-    boot(&mut storage, 0, NODE_ZERO_KEY, anchor(), &[1_000_000]);
+    let lines = boot(&mut storage, 0, NODE_ZERO_KEY, anchor(), &[1_000_000]);
+    let genesis = lines
+        .iter()
+        .position(|line| line.starts_with("genesis: "))
+        .expect("genesis");
+    assert_eq!(
+        lines.get(genesis + 1).map(String::as_str),
+        Some("after_call ready=true"),
+        "{lines:?}"
+    );
+
+    let lines = boot(&mut storage, 0, NODE_ZERO_KEY, anchor(), &[]);
+    assert!(has(&lines, "boot: ResumedReady"), "{lines:?}");
+    assert_eq!(
+        first_after(&lines).as_deref(),
+        Some("after_call ready=true"),
+        "{lines:?}"
+    );
+
     let other_anchor = *crypto([2; PRIVATE_KEY_SIZE]).public_key().serialize();
     let lines = boot(&mut storage, 0, NODE_ZERO_KEY, other_anchor, &[]);
     assert!(has(&lines, "boot: Rejected"), "{lines:?}");
-    assert!(after_outcome(&lines), "{lines:?}");
+    assert_eq!(
+        first_after(&lines).as_deref(),
+        Some("after_call ready=false"),
+        "{lines:?}"
+    );
 }
 
 #[test]
