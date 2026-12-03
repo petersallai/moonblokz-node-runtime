@@ -26,8 +26,8 @@ log = "0.4"
 [features]
 # The signature scheme (DEC-246) and the block-size tier (DEC-220) are forwarded
 # to the blockchain, which forwards them to every crate that carries one.
-default = ["schnorr", "block-size-2016"]
-block-size-2016 = ["moonblokz-blockchain/block-size-2016"]
+default = ["schnorr", "block-size-2015"]
+block-size-2015 = ["moonblokz-blockchain/block-size-2015"]
 block-size-65536 = ["moonblokz-blockchain/block-size-65536"]
 schnorr = ["moonblokz-blockchain/schnorr"]
 bls-min-sig = ["moonblokz-blockchain/bls-min-sig"]
