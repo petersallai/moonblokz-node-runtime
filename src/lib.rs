@@ -170,8 +170,10 @@ pub async fn run<
                     log::warn!("genesis refused: not node #0 booted on empty storage");
                     continue;
                 }
-                if let Some(after) = found_chain(bc, currency, genesis_chain_config) {
-                    next = after;
+                // Genesis returns no `NextCall`; ask for the first one once
+                // `found_chain`'s frame (the genesis blocks) is popped.
+                if found_chain(bc, currency, genesis_chain_config) {
+                    next = tick(bc);
                 }
             }
         }
@@ -320,12 +322,15 @@ fn relay_created<
     }
 }
 
-/// Runs node #0's genesis and returns the first `NextCall` on success.
+/// Runs node #0's genesis; `true` when it succeeded (the caller then ticks
+/// for the first `NextCall`).
 ///
 /// Out of line on purpose: the two genesis blocks (about 2 KB each) then live in
 /// this frame, which is popped before the next call into the blockchain,
 /// instead of in `run`'s poll frame, which stays under every later call
-/// (Story 12.1 AC7).
+/// (Story 12.1 AC7). So it does not tick itself: the tick would run under
+/// the genesis blocks (Story 8.3: `on_tick` creates blocks, and its depth
+/// set the node's peak there).
 #[inline(never)]
 fn found_chain<
     C: CryptoTrait,
@@ -352,7 +357,7 @@ fn found_chain<
     >,
     currency: u64,
     genesis_chain_config: &[u8],
-) -> Option<NextCall> {
+) -> bool {
     match bc.process_genesis(currency, genesis_chain_config) {
         Ok(blocks) => {
             log::info!(
@@ -360,12 +365,11 @@ fn found_chain<
                 blocks.block_zero.hash(),
                 blocks.block_one.hash()
             );
-            // Genesis returns no `NextCall`; ask for the first one.
-            Some(tick(bc))
+            true
         }
         Err(reason) => {
             log::warn!("genesis refused: {}", genesis_reject_name(&reason));
-            None
+            false
         }
     }
 }
