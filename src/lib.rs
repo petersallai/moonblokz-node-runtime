@@ -17,8 +17,10 @@ use embassy_sync::channel::Receiver;
 use embassy_time::{Instant, Timer};
 use moonblokz_blockchain::api::RestartRejectReason;
 use moonblokz_blockchain::{
-    Blockchain, GenesisRejectReason, InitOutcome, LifecyclePhase, NextCall, TickOutcome,
+    Blockchain, CreatedBlock, GenesisRejectReason, InitOutcome, LifecyclePhase, NextCall,
+    TickOutcome,
 };
+use moonblokz_chain_types::MAX_BLOCK_SIZE;
 use moonblokz_configuration::{ChainConfiguration, NoopConfigChangeSink};
 use moonblokz_crypto::{CryptoTrait, PRIVATE_KEY_SIZE, PUBLIC_KEY_SIZE};
 use moonblokz_storage::StorageTrait;
@@ -273,8 +275,49 @@ fn tick<
         TickOutcome::SendParentRecoveryRequest(_) => {
             log::debug!("tick: parent-recovery request (radio not wired; dropped)")
         }
+        TickOutcome::SendCreatedBlock(created) => relay_created(bc, &created),
     }
     next
+}
+
+/// Reads the block `on_tick` created (DEC-447) for the radio. Out of line on
+/// purpose: the block buffer then lives in this frame, after `on_tick` has
+/// returned, never under the creation path's depth (Story 8.3).
+#[inline(never)]
+fn relay_created<
+    C: CryptoTrait,
+    S: StorageTrait,
+    const MAX_NODES: usize,
+    const SNAKE_CHAIN_LENGTH_MAX: u32,
+    const MAX_BLOCKS: usize,
+    const MAX_BRANCH_COUNT: usize,
+    const AVAILABLE_UTXO_BYTES: usize,
+    const MEMPOOL_COMPACT_BYTES: usize,
+    const MEMPOOL_MAX_ENTRIES: usize,
+>(
+    bc: &Blockchain<
+        C,
+        S,
+        ChainConfiguration<NoopConfigChangeSink>,
+        MAX_NODES,
+        SNAKE_CHAIN_LENGTH_MAX,
+        MAX_BLOCKS,
+        MAX_BRANCH_COUNT,
+        AVAILABLE_UTXO_BYTES,
+        MEMPOOL_COMPACT_BYTES,
+        MEMPOOL_MAX_ENTRIES,
+    >,
+    created: &CreatedBlock,
+) {
+    let mut buf = [0u8; MAX_BLOCK_SIZE];
+    // The radio mapping (FR66) is a later Epic 12 story.
+    match bc.created_block(created, &mut buf) {
+        Some(block) => log::info!(
+            "tick: created block {} (radio not wired; dropped)",
+            block.sequence()
+        ),
+        None => log::warn!("tick: created block no longer held; dropped"),
+    }
 }
 
 /// Runs node #0's genesis and returns the first `NextCall` on success.
