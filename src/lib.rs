@@ -17,8 +17,10 @@ use embassy_sync::channel::Receiver;
 use embassy_time::{Instant, Timer};
 use moonblokz_blockchain::api::RestartRejectReason;
 use moonblokz_blockchain::{
-    Blockchain, GenesisRejectReason, InitOutcome, LifecyclePhase, NextCall, TickOutcome,
+    Blockchain, CreatedBlock, GenesisRejectReason, InitOutcome, LifecyclePhase, NextCall,
+    TickOutcome,
 };
+use moonblokz_chain_types::MAX_BLOCK_SIZE;
 use moonblokz_configuration::{ChainConfiguration, NoopConfigChangeSink};
 use moonblokz_crypto::{CryptoTrait, PRIVATE_KEY_SIZE, PUBLIC_KEY_SIZE};
 use moonblokz_storage::StorageTrait;
@@ -168,8 +170,10 @@ pub async fn run<
                     log::warn!("genesis refused: not node #0 booted on empty storage");
                     continue;
                 }
-                if let Some(after) = found_chain(bc, currency, genesis_chain_config) {
-                    next = after;
+                // Genesis returns no `NextCall`; ask for the first one once
+                // `found_chain`'s frame (the genesis blocks) is popped.
+                if found_chain(bc, currency, genesis_chain_config) {
+                    next = tick(bc);
                 }
             }
         }
@@ -273,16 +277,60 @@ fn tick<
         TickOutcome::SendParentRecoveryRequest(_) => {
             log::debug!("tick: parent-recovery request (radio not wired; dropped)")
         }
+        TickOutcome::SendCreatedBlock(created) => relay_created(bc, &created),
     }
     next
 }
 
-/// Runs node #0's genesis and returns the first `NextCall` on success.
+/// Reads the block `on_tick` created (DEC-447) for the radio. Out of line on
+/// purpose: the block buffer then lives in this frame, after `on_tick` has
+/// returned, never under the creation path's depth (Story 8.3).
+#[inline(never)]
+fn relay_created<
+    C: CryptoTrait,
+    S: StorageTrait,
+    const MAX_NODES: usize,
+    const SNAKE_CHAIN_LENGTH_MAX: u32,
+    const MAX_BLOCKS: usize,
+    const MAX_BRANCH_COUNT: usize,
+    const AVAILABLE_UTXO_BYTES: usize,
+    const MEMPOOL_COMPACT_BYTES: usize,
+    const MEMPOOL_MAX_ENTRIES: usize,
+>(
+    bc: &Blockchain<
+        C,
+        S,
+        ChainConfiguration<NoopConfigChangeSink>,
+        MAX_NODES,
+        SNAKE_CHAIN_LENGTH_MAX,
+        MAX_BLOCKS,
+        MAX_BRANCH_COUNT,
+        AVAILABLE_UTXO_BYTES,
+        MEMPOOL_COMPACT_BYTES,
+        MEMPOOL_MAX_ENTRIES,
+    >,
+    created: &CreatedBlock,
+) {
+    let mut buf = [0u8; MAX_BLOCK_SIZE];
+    // The radio mapping (FR66) is a later Epic 12 story.
+    match bc.created_block(created, &mut buf) {
+        Some(block) => log::info!(
+            "tick: created block {} (radio not wired; dropped)",
+            block.sequence()
+        ),
+        None => log::warn!("tick: created block no longer held; dropped"),
+    }
+}
+
+/// Runs node #0's genesis; `true` when it succeeded (the caller then ticks
+/// for the first `NextCall`).
 ///
 /// Out of line on purpose: the two genesis blocks (about 2 KB each) then live in
 /// this frame, which is popped before the next call into the blockchain,
 /// instead of in `run`'s poll frame, which stays under every later call
-/// (Story 12.1 AC7).
+/// (Story 12.1 AC7). So it does not tick itself: the tick would run under
+/// the genesis blocks (Story 8.3: `on_tick` creates blocks, and its depth
+/// set the node's peak there).
 #[inline(never)]
 fn found_chain<
     C: CryptoTrait,
@@ -309,7 +357,7 @@ fn found_chain<
     >,
     currency: u64,
     genesis_chain_config: &[u8],
-) -> Option<NextCall> {
+) -> bool {
     match bc.process_genesis(currency, genesis_chain_config) {
         Ok(blocks) => {
             log::info!(
@@ -317,12 +365,11 @@ fn found_chain<
                 blocks.block_zero.hash(),
                 blocks.block_one.hash()
             );
-            // Genesis returns no `NextCall`; ask for the first one.
-            Some(tick(bc))
+            true
         }
         Err(reason) => {
             log::warn!("genesis refused: {}", genesis_reject_name(&reason));
-            None
+            false
         }
     }
 }
