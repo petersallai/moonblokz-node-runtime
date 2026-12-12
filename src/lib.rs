@@ -17,8 +17,8 @@ use embassy_sync::channel::Receiver;
 use embassy_time::{Instant, Timer};
 use moonblokz_blockchain::api::RestartRejectReason;
 use moonblokz_blockchain::{
-    Blockchain, CreatedBlock, GenesisRejectReason, InitOutcome, LifecyclePhase, NextCall,
-    TickOutcome,
+    Blockchain, GenesisRejectReason, InitOutcome, LifecyclePhase, NextCall,
+    REPLENISHMENT_SNAPSHOT_MAX, StoredBlock, TickOutcome,
 };
 use moonblokz_chain_types::MAX_BLOCK_SIZE;
 use moonblokz_configuration::{ChainConfiguration, NoopConfigChangeSink};
@@ -277,16 +277,21 @@ fn tick<
         TickOutcome::SendParentRecoveryRequest(_) => {
             log::debug!("tick: parent-recovery request (radio not wired; dropped)")
         }
-        TickOutcome::SendCreatedBlock(created) => relay_created(bc, &created),
+        TickOutcome::SendCreatedBlock(created) => relay_stored(bc, &created, "created"),
+        // DEC-457: a block FR9 pacing held, released by this tick; the radio
+        // relays it with an unknown sender (FR66, Epic 12).
+        TickOutcome::RelayReleasedBlock(released) => relay_stored(bc, &released, "released"),
+        TickOutcome::SendMempoolReplenishmentRequest => request_replenishment(bc),
     }
     next
 }
 
-/// Reads the block `on_tick` created (DEC-447) for the radio. Out of line on
-/// purpose: the block buffer then lives in this frame, after `on_tick` has
-/// returned, never under the creation path's depth (Story 8.3).
+/// Reads the block `on_tick` created or released (DEC-447, DEC-457) for the
+/// radio; `kind` names which. Out of line on purpose: the block buffer then
+/// lives in this frame, after `on_tick` has returned, never under the
+/// creation path's depth (Story 8.3).
 #[inline(never)]
-fn relay_created<
+fn relay_stored<
     C: CryptoTrait,
     S: StorageTrait,
     const MAX_NODES: usize,
@@ -309,17 +314,58 @@ fn relay_created<
         MEMPOOL_COMPACT_BYTES,
         MEMPOOL_MAX_ENTRIES,
     >,
-    created: &CreatedBlock,
+    stored: &StoredBlock,
+    kind: &str,
 ) {
     let mut buf = [0u8; MAX_BLOCK_SIZE];
     // The radio mapping (FR66) is a later Epic 12 story.
-    match bc.created_block(created, &mut buf) {
+    match bc.stored_block(stored, &mut buf) {
         Some(block) => log::info!(
-            "tick: created block {} (radio not wired; dropped)",
+            "tick: {} block {} (radio not wired; dropped)",
+            kind,
             block.sequence()
         ),
-        None => log::warn!("tick: created block no longer held; dropped"),
+        None => log::warn!("tick: {} block no longer held; dropped", kind),
     }
+}
+
+/// Fills the FR46 replenishment request (DEC-461): the `hash_crc32` values of
+/// the transactions the next block could include, in FR45 order, at most one
+/// block's worth (`REPLENISHMENT_SNAPSHOT_MAX` × 4 B, under 100 B; one radio
+/// packet in the KB's 4 B item format). Out of line, like [`relay_stored`]:
+/// the array lives only in this frame, after `on_tick` has returned.
+#[inline(never)]
+fn request_replenishment<
+    C: CryptoTrait,
+    S: StorageTrait,
+    const MAX_NODES: usize,
+    const SNAKE_CHAIN_LENGTH_MAX: u32,
+    const MAX_BLOCKS: usize,
+    const MAX_BRANCH_COUNT: usize,
+    const AVAILABLE_UTXO_BYTES: usize,
+    const MEMPOOL_COMPACT_BYTES: usize,
+    const MEMPOOL_MAX_ENTRIES: usize,
+>(
+    bc: &Blockchain<
+        C,
+        S,
+        ChainConfiguration<NoopConfigChangeSink>,
+        MAX_NODES,
+        SNAKE_CHAIN_LENGTH_MAX,
+        MAX_BLOCKS,
+        MAX_BRANCH_COUNT,
+        AVAILABLE_UTXO_BYTES,
+        MEMPOOL_COMPACT_BYTES,
+        MEMPOOL_MAX_ENTRIES,
+    >,
+) {
+    let mut snapshot = [0u32; REPLENISHMENT_SNAPSHOT_MAX];
+    let count = bc.replenishment_snapshot(&mut snapshot);
+    // The radio mapping (FR66) is a later Epic 12 story.
+    log::debug!(
+        "tick: replenishment request, {} items (radio not wired; dropped)",
+        count
+    );
 }
 
 /// Runs node #0's genesis; `true` when it succeeded (the caller then ticks
