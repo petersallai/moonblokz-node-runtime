@@ -278,6 +278,11 @@ fn tick<
             log::debug!("tick: parent-recovery request (radio not wired; dropped)")
         }
         TickOutcome::SendCreatedBlock(created) => relay_stored(bc, &created, "created"),
+        // FR47 / DEC-491: a grace expiry's support; the radio mapping (FR66)
+        // is a later Epic 12 story.
+        TickOutcome::SendSupport(_) => {
+            log::debug!("tick: support (radio not wired; dropped)")
+        }
         // DEC-457: a block FR9 pacing held, released by this tick; the radio
         // relays it with an unknown sender (FR66, Epic 12).
         TickOutcome::RelayReleasedBlock(released) => relay_stored(bc, &released, "released"),
