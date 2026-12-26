@@ -412,9 +412,9 @@ fn found_chain<
     match bc.process_genesis(currency, genesis_chain_config) {
         Ok(blocks) => {
             log::info!(
-                "genesis: block #0 {:02x?}, block #1 {:02x?}",
-                blocks.block_zero.hash(),
-                blocks.block_one.hash()
+                "genesis: block #0 {}, block #1 {}",
+                Hex(blocks.block_zero.hash()),
+                Hex(blocks.block_one.hash())
             );
             true
         }
@@ -422,6 +422,15 @@ fn found_chain<
             log::warn!("genesis refused: {}", genesis_reject_name(&reason));
             false
         }
+    }
+}
+
+/// A whole hash in plain hexadecimal, as in the FR64 records (DEC-635).
+struct Hex([u8; 32]);
+
+impl core::fmt::Display for Hex {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        self.0.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
     }
 }
 

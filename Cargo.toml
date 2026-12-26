@@ -27,6 +27,9 @@ log = "0.4"
 # The signature scheme (DEC-246) and the block-size tier (DEC-220) are forwarded
 # to the blockchain, which forwards them to every crate that carries one.
 default = ["schnorr", "block-size-2015"]
+# The blockchain's FR64 log records (DEC-625); the runtime's own log lines are
+# always there.
+logging = ["moonblokz-blockchain/logging"]
 block-size-2015 = ["moonblokz-blockchain/block-size-2015"]
 block-size-65536 = ["moonblokz-blockchain/block-size-65536"]
 schnorr = ["moonblokz-blockchain/schnorr"]

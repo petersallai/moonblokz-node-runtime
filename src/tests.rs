@@ -246,7 +246,19 @@ fn node_zero_founds_the_chain_on_genesis() {
     let mut storage = provisioned(0, NODE_ZERO_KEY);
     let lines = boot(&mut storage, 0, NODE_ZERO_KEY, anchor(), &[1_000_000]);
     assert!(has(&lines, "boot: StartedCollecting"), "{lines:?}");
-    assert!(has(&lines, "genesis: block #0"), "{lines:?}");
+    // Both hashes whole and in plain hexadecimal, as in the FR64 records. Block
+    // #1 names block #0 by its hash.
+    let (zero, one) = lines
+        .iter()
+        .find_map(|line| line.strip_prefix("genesis: block #0 "))
+        .and_then(|hashes| hashes.split_once(", block #1 "))
+        .expect("genesis");
+    let block_one = storage.read_block(1).ok().expect("block #1");
+    let parent = block_one.previous_hash();
+    let hex: String = parent.iter().map(|b| std::format!("{b:02x}")).collect();
+    assert_eq!(zero, hex);
+    assert!(one != zero && one.len() == 64, "{one}");
+    assert!(one.bytes().all(|c| c.is_ascii_hexdigit()), "{one}");
     assert!(holds_genesis(&storage));
 }
 
