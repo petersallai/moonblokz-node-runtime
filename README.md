@@ -1,3 +1,5 @@
+> **This repository has moved.** MoonBlokz is developed in one repository now: [moonblokz/moonblokz](https://github.com/moonblokz/moonblokz). The content of this one is in [`crates/moonblokz-node-runtime`](https://github.com/moonblokz/moonblokz/tree/main/crates/moonblokz-node-runtime), with its history. This copy is archived and no longer changes.
+
 # moonblokz-node-runtime
 
 Hardware-independent MoonBlokz node runtime: boots the blockchain and drives it on embassy, for the RP2040 firmware (`moonblokz-node-rp2040`) and the radio simulator alike (DEC-288).
